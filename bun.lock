@@ -1,0 +1,23 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "bloodterm",
+      "dependencies": {
+        "@context-dot-dev/blood-browser": "0.1.13",
+      },
+    },
+  },
+  "packages": {
+    "@context-dot-dev/blood-browser": ["@context-dot-dev/blood-browser@0.1.13", "", { "optionalDependencies": { "@context-dot-dev/blood-browser-darwin-arm64": "0.1.13", "@context-dot-dev/blood-browser-linux-arm64": "0.1.13", "@context-dot-dev/blood-browser-linux-x64": "0.1.13", "@context-dot-dev/blood-browser-win32-x64": "0.1.13" }, "bin": { "blood-browser": "launcher.cjs" } }, "sha512-TFNnWar++dRapiRHUL4TdtGHwEyWW/N5k6vNx+unAOVs/w5zNzVPmpR5BP47AghSu0QjfNb1q3lzSUrsAe8BUA=="],
+
+    "@context-dot-dev/blood-browser-darwin-arm64": ["@context-dot-dev/blood-browser-darwin-arm64@0.1.13", "", { "os": "darwin", "cpu": "arm64" }, "sha512-MN1Ajv1mq4KpaL0kQPg4Q0QW1G0QS0XoKvXYIduFHW3VHJ7W9CqFicP0TIIE4qHSDT8224MxWovtt9hAQvz+1Q=="],
+
+    "@context-dot-dev/blood-browser-linux-arm64": ["@context-dot-dev/blood-browser-linux-arm64@0.1.13", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-L7Jk9eLVJGSadAmdM+HoxIB3hqL9oKzBqC1LZggtv8MfzzXbQNOCs/MRQitNMreh7t6OI9bGJ8/vaXbf5c9Yhg=="],
+
+    "@context-dot-dev/blood-browser-linux-x64": ["@context-dot-dev/blood-browser-linux-x64@0.1.13", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-VYKQN9Mn5NKwpbu9vf9mS+K9FNoQjH669bJVp9Fr+D5dNeSLVE8ae3XZcu6bhQnNfn5dvcgy/OACTDrkEq4CsA=="],
+
+    "@context-dot-dev/blood-browser-win32-x64": ["@context-dot-dev/blood-browser-win32-x64@0.1.13", "", { "os": "win32", "cpu": "x64" }, "sha512-lqMaoEYwZTk/bXLk1xeW0vtqcLogss1s8cktuEmoDeKoCUt63qapCuLp8CKMkqxtOahyDoVZwQxhs0i1ulMMZw=="],
+  }
+}

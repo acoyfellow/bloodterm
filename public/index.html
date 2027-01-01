@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#141312">
+<meta name="key" content="">
+<title>bloodterm</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div id="tabs">
+  <div id="tablist" role="tablist" aria-label="Tabs"></div>
+  <button id="newtab" class="icon" aria-label="New tab" title="New tab (Ctrl/Cmd+T or Alt+T)"><svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg></button>
+</div>
+<header>
+  <button id="back" class="icon" aria-label="Back" title="Back (Alt+Left)" disabled><svg viewBox="0 0 16 16"><path d="M13 8H3.5M7.5 4l-4 4 4 4"/></svg></button>
+  <button id="forward" class="icon" aria-label="Forward" title="Forward (Alt+Right)" disabled><svg viewBox="0 0 16 16"><path d="M3 8h9.5M8.5 4l4 4-4 4"/></svg></button>
+  <button id="reload" class="icon" aria-label="Reload" title="Reload (Ctrl/Cmd+R)"><svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.2V5h-2.8"/></svg></button>
+  <form id="nav" autocomplete="off">
+    <input id="url" type="text" inputmode="url" enterkeyhint="go" aria-label="Address" spellcheck="false" autocapitalize="off" placeholder="Enter an address">
+    <div id="addr" aria-hidden="true"></div>
+    <div id="picks">
+      <button type="button" data-url="https://coey.dev/design-styles"><b>Design style dictionary</b><span>coey.dev/design-styles</span></button>
+      <button type="button" data-url="https://github.com/acoyfellow/cloudterm"><b>cloudterm</b><span>github.com/acoyfellow/cloudterm</span></button>
+      <button type="button" data-url="https://example.com"><b>Example Domain</b><span>example.com</span></button>
+      <button type="button" data-url="/test-injection"><b>Injection test page</b><span>/test-injection</span></button>
+    </div>
+  </form>
+  <button id="shield" aria-label="Shield"><svg viewBox="0 0 16 16"><path d="M8 1.8 13 3.7v4c0 3.2-2.1 5.4-5 6.6-2.9-1.2-5-3.4-5-6.6v-4z"/></svg><span>0</span></button>
+  <button id="cosm" aria-controls="drawer" aria-expanded="false" title="Show the sanitized COSM/2 view">COSM</button>
+  <button id="js" class="icon" aria-controls="drawer" aria-label="Scripts" title="Scripts and blocklist"><svg viewBox="0 0 16 16"><path d="M5.5 4 2 8l3.5 4M10.5 4 14 8l-3.5 4"/></svg></button>
+  <div id="busy" hidden></div>
+</header>
+<main id="view">
+  <canvas id="frame" role="img" aria-label="Live page"></canvas>
+  <textarea id="kb" aria-label="Type into the page" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+  <div id="start" hidden></div>
+  <i id="caret" hidden></i>
+  <i id="thumb"></i>
+  <div id="menu" role="listbox" hidden></div>
+  <div id="link" hidden></div>
+  <div id="alerts">
+    <div id="banner" role="status" hidden>
+      <span></span>
+      <button id="retry" type="button">Reload</button>
+      <button id="dismiss" class="icon" type="button" aria-label="Dismiss" title="Dismiss"><svg viewBox="0 0 16 16"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/></svg></button>
+    </div>
+    <p id="notice" role="status" hidden></p>
+  </div>
+  <aside id="drawer" aria-label="Side panel" inert>
+    <div class="top">
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="page">Page</button>
+        <button role="tab" data-tab="shield">Shield</button>
+        <button role="tab" data-tab="wire">Wire</button>
+        <button role="tab" data-tab="scripts">Scripts</button>
+      </div>
+      <button id="wide" class="icon" aria-label="Full width" title="Full width" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M9.5 3H13v3.5M6.5 13H3V9.5M13 3 9 7M3 13l4-4"/></svg></button>
+      <button id="close" class="icon" aria-label="Close" title="Close"><svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+    </div>
+    <div id="page" class="body" role="tabpanel" tabindex="-1"></div>
+    <div id="report" class="body" role="tabpanel" hidden></div>
+    <pre id="wire" class="body" role="tabpanel" tabindex="0" hidden></pre>
+    <div id="scripts" class="body" role="tabpanel" hidden></div>
+  </aside>
+</main>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

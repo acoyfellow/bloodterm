@@ -1,0 +1,83 @@
+// What does this blood-browser really support over CDP? Each line is checked by its effect
+// on a page, not by whether the command was acknowledged.
+// Usage: bun test/probe.mjs [out.json]
+import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { binaryPath } from '../blood.mjs';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const hits = [];
+const site = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch(req) {
+  const u = new URL(req.url);
+  hits.push({ path: u.pathname, headers: Object.fromEntries(req.headers) });
+  if (u.pathname === '/data') return Response.json({ from: 'server' });
+  if (u.pathname === '/frame') return new Response('<script>window.seen=window.__early</script>frame', { headers: { 'content-type': 'text/html' } });
+  return new Response(`<!doctype html><title>probe</title><script>window.seen = window.__early || 'missing'</script><input id=i style="position:absolute;left:0;top:0;width:200px;height:40px"><button id=b style="position:absolute;left:0;top:60px;width:200px;height:40px" onclick="window.clicked=event.isTrusted">b</button><div style="height:4000px"></div>`, { headers: { 'content-type': 'text/html', 'content-security-policy': u.pathname === '/csp' ? "script-src 'unsafe-inline'; connect-src 'none'" : "default-src * 'unsafe-inline'" } });
+} });
+const base = `http://127.0.0.1:${site.port}`;
+const child = spawn(binaryPath(), ['serve', '--cdp', '--shared', '--no-first-page', '--port=0'], { stdio: ['ignore', 'ignore', 'pipe'] });
+const url = await new Promise((ok) => { let log = ''; child.stderr.on('data', (d) => { log += d; const m = log.match(/listening on (ws:\S+)/); if (m) ok(m[1]); }); });
+const ws = new WebSocket(url); await new Promise((ok) => (ws.onopen = ok));
+let id = 0; const calls = new Map(), events = [];
+ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { calls.get(d.id)?.(d); calls.delete(d.id); } else { events.push(d); for (const h of handlers) h(d); } };
+const handlers = new Set();
+const send = (method, params = {}, sessionId = S) => new Promise((ok, no) => { const n = ++id, t = setTimeout(() => no(Error('no answer in 8 s')), 8000); calls.set(n, (d) => { clearTimeout(t); d.error ? no(Error(d.error.message)) : ok(d.result); }); ws.send(JSON.stringify({ id: n, method, params, sessionId })); });
+let S;
+const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+S = (await send('Target.attachToTarget', { targetId, flatten: true })).sessionId;
+const js = async (expression, more = {}) => { const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, ...more }); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
+const until = async (test, ms = 4000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) { const v = await test(); if (v) return v; } return null; };
+const go = async (path = '/') => { const n = events.length; const r = await send('Page.navigate', { url: base + path }); if (r.errorText) throw Error(r.errorText); await until(() => events.slice(n).some((e) => e.method === 'Page.loadEventFired')); };
+const on = (method, run) => { const h = (d) => d.method === method && run(d.params); handlers.add(h); return () => handlers.delete(h); };
+
+const results = [];
+const probe = async (name, run) => { let r; try { const note = await run(); r = { name, works: note !== false, note: typeof note === 'string' ? note : '' }; } catch (e) { r = { name, works: false, note: e.message.split('\n')[0] }; } results.push(r); console.log(r.works ? 'yes' : 'NO ', name, r.note ? `(${r.note})` : ''); };
+
+await send('Page.enable'); await send('Runtime.enable'); await send('Network.enable');
+await probe('Page.navigate + loadEventFired', async () => { await go(); return (await js('document.title')) === 'probe'; });
+await probe('Runtime.evaluate with awaitPromise', async () => (await js('new Promise(r=>setTimeout(()=>r(42),20))')) === 42);
+let scriptId;
+await probe('Page.addScriptToEvaluateOnNewDocument runs before inline scripts', async () => { scriptId = (await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__early='early'` })).identifier; await go(); const v = await js('window.seen'); return v === 'early' ? '' : (() => { throw Error('page saw ' + v); })(); });
+await probe('  the same, in a child frame', async () => (await js(`new Promise(r=>{const f=document.createElement('iframe');f.src='/frame';f.onload=()=>r(f.contentWindow.seen);document.body.append(f)})`)) === 'early');
+await probe('  the same, on a page with a strict CSP', async () => { await go('/csp'); return (await js('window.seen')) === 'early'; });
+await probe('Page.removeScriptToEvaluateOnNewDocument', async () => { await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: scriptId }); await go(); return (await js('window.seen')) === 'missing'; });
+await probe('  worldName runs it in an isolated world', async () => { const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__iso='iso'`, worldName: 'w1' }); await go(); const main = await js('typeof window.__iso'); const ctx = events.findLast((e) => e.method === 'Runtime.executionContextCreated' && e.params.context.name === 'w1'); await send('Page.removeScriptToEvaluateOnNewDocument', { identifier }); if (main !== 'undefined') throw Error('leaked into the page world'); if (!ctx) throw Error('no context event for the world'); return (await js('window.__iso', { contextId: ctx.params.context.id })) === 'iso'; });
+await probe('Runtime.addBinding + bindingCalled', async () => { let got; const off = on('Runtime.bindingCalled', (p) => (got = p)); await send('Runtime.addBinding', { name: '__probe' }); await js(`__probe('hello')`); await until(() => got, 1500); off(); if (!got) throw Error('no bindingCalled event'); return got.payload === 'hello' && 'payload arrives, executionContextId ' + (got.executionContextId ? 'given' : 'missing'); });
+await probe('  the binding survives navigation', async () => { await go(); return (await js('typeof __probe')) === 'function'; });
+await probe('  the binding exists at document-start', async () => { const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__early=typeof __probe` }); await go(); await send('Page.removeScriptToEvaluateOnNewDocument', { identifier }); return (await js('window.seen')) === 'function'; });
+await probe('Runtime.removeBinding', async () => { await send('Runtime.removeBinding', { name: '__probe' }); await go(); return (await js('typeof __probe')) === 'undefined'; });
+await probe('Runtime.consoleAPICalled', async () => { let got; const off = on('Runtime.consoleAPICalled', (p) => (got = p)); await js(`console.log('x',1)`); await until(() => got, 1500); off(); return !!got; });
+await probe('Runtime.exceptionThrown', async () => { let got; const off = on('Runtime.exceptionThrown', (p) => (got = p)); await js(`setTimeout(()=>{throw Error('boom')},0)`); await until(() => got, 1500); off(); return !!got; });
+await probe('Page.createIsolatedWorld', async () => { const { executionContextId } = await send('Page.createIsolatedWorld', { frameId: targetId, worldName: 'w' }); await js('window.z=1', { contextId: executionContextId }); return (await js('typeof window.z')) === 'undefined'; });
+await probe('Network.requestWillBeSent + responseReceived', async () => { const n = events.length; await js(`fetch('/data').then(r=>r.text())`); const seen = events.slice(n).map((e) => e.method); return seen.includes('Network.requestWillBeSent') && seen.includes('Network.responseReceived'); });
+await probe('Network.setExtraHTTPHeaders', async () => { await send('Network.setExtraHTTPHeaders', { headers: { 'x-probe': 'extra' } }); await go(); await js(`fetch('/data').then(r=>r.text())`); await send('Network.setExtraHTTPHeaders', { headers: {} }); const a = hits.findLast((h) => h.path === '/').headers['x-probe'], b = hits.findLast((h) => h.path === '/data').headers['x-probe']; if (a !== 'extra' || b !== 'extra') throw Error(`document: ${a}, fetch: ${b}`); return 'documents and fetches'; });
+await probe('Network.setBlockedURLs', async () => { await send('Network.setBlockedURLs', { urls: ['*/data*'] }); const r = await js(`fetch('/data').then(()=>'loaded',()=>'blocked')`); await send('Network.setBlockedURLs', { urls: [] }); if (r !== 'blocked') throw Error('acknowledged, but the request went out'); });
+await probe('Network.setUserAgentOverride', async () => { const was = await js('navigator.userAgent'); await send('Network.setUserAgentOverride', { userAgent: 'probe/1' }); await go(); const now = await js('navigator.userAgent'); await send('Network.setUserAgentOverride', { userAgent: was }); return now === 'probe/1' && `default is: ${was}`; });
+const paused = async (params, act, run) => { const off = on('Fetch.requestPaused', (p) => act(p).catch((e) => console.log('   ', e.message))); await send('Fetch.enable', params); try { return await run(); } finally { await send('Fetch.disable'); off(); } };
+const all = { patterns: [{ urlPattern: '*' }] };
+await probe('Fetch.enable + requestPaused + continueRequest', () => paused(all, (p) => send('Fetch.continueRequest', { requestId: p.requestId }), async () => (await js(`fetch('/data').then(r=>r.json()).then(j=>j.from)`)) === 'server'));
+await probe('Fetch.continueRequest changes headers', () => paused(all, (p) => send('Fetch.continueRequest', { requestId: p.requestId, headers: [...Object.entries(p.request.headers).map(([name, value]) => ({ name, value })), { name: 'x-probe', value: 'fetch' }] }), async () => { await go(); await js(`fetch('/data').then(r=>r.text())`); const a = hits.findLast((h) => h.path === '/').headers['x-probe'], b = hits.findLast((h) => h.path === '/data').headers['x-probe']; if (a !== 'fetch' || b !== 'fetch') throw Error(`document: ${a}, fetch: ${b}`); return 'documents and fetches'; }));
+await probe('Fetch.continueRequest rewrites the URL', () => paused(all, (p) => send('Fetch.continueRequest', { requestId: p.requestId, ...(p.request.url.endsWith('/old') ? { url: base + '/data' } : {}) }), async () => { hits.length = 0; const v = await js(`fetch('/old').then(r=>r.text())`); if (!v.includes('server')) throw Error('got ' + v.slice(0, 60)); return !hits.some((h) => h.path === '/old'); }));
+await probe('Fetch.failRequest', () => paused(all, (p) => send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'BlockedByClient' }), async () => (await js(`fetch('/data').then(()=>'loaded',()=>'blocked')`)) === 'blocked'));
+await probe('Fetch.fulfillRequest', () => paused(all, (p) => send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'application/json' }], body: btoa('{"from":"us"}') }), async () => (await js(`fetch('/data').then(r=>r.json()).then(j=>j.from)`)) === 'us'));
+await probe('Fetch at the Response stage + getResponseBody', () => { let body; return paused({ patterns: [{ urlPattern: '*', requestStage: 'Response' }] }, async (p) => { const r = await send('Fetch.getResponseBody', { requestId: p.requestId }); body = r.base64Encoded ? atob(r.body) : r.body; await send('Fetch.continueRequest', { requestId: p.requestId }); }, async () => { await js(`fetch('/data').then(r=>r.text())`); return !!body?.includes('server'); }); });
+await probe('Page.captureScreenshot png/jpeg/webp', async () => { const s = []; for (const format of ['png', 'jpeg', 'webp']) s.push(`${format} ${(await send('Page.captureScreenshot', { format })).data.length}b64`); return s.join(', '); });
+await probe('Page.startScreencast + screencastFrame', async () => { let n = 0; const off = on('Page.screencastFrame', (p) => { n++; send('Page.screencastFrameAck', { sessionId: p.sessionId }).catch(() => {}); }); await send('Page.startScreencast', { format: 'jpeg', quality: 60 }); await js(`(async()=>{for(let i=0;i<10;i++){document.body.style.background='rgb('+i*20+',0,0)';await new Promise(r=>setTimeout(r,50))}})()`); await sleep(300); await send('Page.stopScreencast'); off(); if (!n) throw Error('no frames'); return `${n} frames for 10 changes`; });
+await probe('Input.dispatchMouseEvent: trusted click', async () => { await go(); for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: 50, y: 80, button: 'left', clickCount: 1 }); return (await js('window.clicked')) === true; });
+await probe('Input.dispatchMouseEvent: wheel', async () => { await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 50, y: 200, deltaX: 0, deltaY: 300 }); return (await until(() => js('scrollY'), 1500)) > 0; });
+await probe('Input.dispatchKeyEvent + insertText', async () => { await go(); await js('i.focus()'); await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', text: 'a', windowsVirtualKeyCode: 65 }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA' }); await send('Input.insertText', { text: 'bc' }); const v = await js('i.value'); if (v !== 'abc') throw Error('field holds ' + v); });
+await probe('Input.dispatchTouchEvent', async () => { await js(`addEventListener('touchstart',()=>window.touched=1)`); await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 50, y: 80 }] }); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); return (await js('window.touched')) === 1; });
+await probe('Page.setBypassCSP', async () => { await send('Page.setBypassCSP', { enabled: true }); await go('/csp'); const r = await js(`fetch('/data').then(()=>'loaded',()=>'refused')`); await send('Page.setBypassCSP', { enabled: false }); if (r !== 'loaded') throw Error('acknowledged, but CSP still applied'); });
+await probe('Emulation.setDeviceMetricsOverride', async () => { await send('Emulation.setDeviceMetricsOverride', { width: 611, height: 400, deviceScaleFactor: 2, mobile: false }); return (await js('innerWidth+"@"+devicePixelRatio')) === '611@2'; });
+await probe('Storage.getCookies / setCookies', async () => { await send('Storage.setCookies', { cookies: [{ name: 'a', value: '1', domain: '127.0.0.1', path: '/' }] }, undefined); return (await send('Storage.getCookies', {}, undefined)).cookies.some((c) => c.name === 'a'); });
+await probe('DOM.getDocument', async () => !!(await send('DOM.getDocument')).root);
+await probe('Accessibility.getFullAXTree', async () => `${(await send('Accessibility.getFullAXTree')).nodes.length} nodes`);
+await probe('Performance.getMetrics', async () => (await send('Performance.enable'), (await send('Performance.getMetrics')).metrics.length > 0));
+await probe('ServiceWorker API in pages', async () => js(`'serviceWorker' in navigator`));
+await probe('Page.printToPDF', async () => (await send('Page.printToPDF')).data.length > 100);
+await probe('Debugger.enable', async () => { await send('Debugger.enable'); await send('Debugger.disable'); });
+await probe('Tracing.start', async () => { await send('Tracing.start', {}, undefined); await send('Tracing.end', {}, undefined); });
+const version = (await send('Browser.getVersion', {}, undefined));
+console.log(`\n${results.filter((r) => r.works).length} of ${results.length} work. ${version.product}, protocol ${version.protocolVersion}`);
+if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify({ version, platform: `${process.platform}-${process.arch}`, results }, null, 1) + '\n');
+child.kill(); site.stop(true); process.exit(0);

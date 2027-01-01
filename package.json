@@ -1,0 +1,21 @@
+{
+  "name": "bloodterm",
+  "version": "0.4.0",
+  "private": true,
+  "description": "A lightweight, scriptable browser pane powered by blood-browser. No Chromium.",
+  "license": "MIT",
+  "author": "Jordan Coeyman (https://coey.dev)",
+  "repository": { "type": "git", "url": "git+https://github.com/acoyfellow/bloodterm.git" },
+  "homepage": "https://github.com/acoyfellow/bloodterm#readme",
+  "bugs": "https://github.com/acoyfellow/bloodterm/issues",
+  "keywords": ["browser", "blood-browser", "cdp", "userscripts", "agent", "bun", "self-hosted"],
+  "type": "module",
+  "bin": { "bloodterm": "bin/bloodterm" },
+  "scripts": {
+    "start": "bun server.mjs",
+    "test": "bun test && bun test/tls-gate.mjs && bun test/v03.mjs && bun test/v02.mjs",
+    "bench": "bun test/bench.mjs"
+  },
+  "engines": { "bun": ">=1.2" },
+  "dependencies": { "@context-dot-dev/blood-browser": "0.1.13" }
+}

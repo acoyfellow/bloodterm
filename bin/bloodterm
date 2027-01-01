@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Runs bloodterm in the background, on 127.0.0.1 only.
+# Usage: bloodterm start | stop | restart | status | logs | run
+#   start    start it now. On macOS also after a crash and at every login (launchd)
+#   stop     stop it, and on macOS do not start it at login
+#   restart  stop, then start with the settings of this shell
+#   run      run it in this terminal instead
+# Settings such as PORT and BLOODTERM_CA_FILE are read from the environment. See README.md.
+set -euo pipefail
+here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+export PORT="${PORT:-7890}"
+url="http://127.0.0.1:$PORT"
+bun="$(command -v bun || true)"
+[ -n "$bun" ] || bun="${BUN_INSTALL:-$HOME/.bun}/bin/bun"
+settings="PORT BLOODTERM_CONFIG_DIR BLOODTERM_DATA_DIR BLOODTERM_HOSTS BLOODTERM_BIND BLOODTERM_BLOCKLIST BLOODTERM_PAGE_MEMORY_MB BLOODTERM_BROWSER_ARGS BLOODTERM_CA_FILE BLOOD_BROWSER_BIN"
+
+well() { curl -fsS -m 5 "$url/healthz" 2>/dev/null; }
+die() { echo "$*" >&2; exit 1; }
+prepare() {
+  [ -x "$bun" ] || die "bun was not found. Install it from https://bun.sh"
+  (cd "$here" && "$bun" --no-install -e 'require.resolve("@context-dot-dev/blood-browser/package.json")' >/dev/null 2>&1) || (cd "$here" && "$bun" install --frozen-lockfile)
+}
+
+if [ "$(uname -s)" = Darwin ]; then
+  label=dev.coey.bloodterm
+  plist="$HOME/Library/LaunchAgents/$label.plist"
+  log="$HOME/Library/Logs/bloodterm.log"
+  job="gui/$(id -u)/$label"
+  loaded() { launchctl print "$job" >/dev/null 2>&1; }
+  gone() { for _ in $(seq 40); do loaded || return 0; sleep 0.25; done; die "launchd has not let go of $label"; }
+  unload() { launchctl bootout "$job" || true; gone; }
+  xml() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
+  launch() {
+    mkdir -p "$(dirname "$plist")"
+    {
+      echo '<?xml version="1.0" encoding="UTF-8"?>'
+      echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+      echo '<plist version="1.0"><dict>'
+      echo "  <key>Label</key><string>$label</string>"
+      echo "  <key>ProgramArguments</key><array><string>$(xml "$bun")</string><string>$(xml "$here/server.mjs")</string></array>"
+      echo "  <key>WorkingDirectory</key><string>$(xml "$here")</string>"
+      echo '  <key>EnvironmentVariables</key><dict>'
+      for name in $settings; do [ -z "${!name:-}" ] || echo "    <key>$name</key><string>$(xml "${!name}")</string>"; done
+      echo '  </dict>'
+      echo '  <key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>5</integer>'
+      echo "  <key>StandardOutPath</key><string>$(xml "$log")</string><key>StandardErrorPath</key><string>$(xml "$log")</string>"
+      echo '</dict></plist>'
+    } > "$plist"
+    if loaded; then unload; fi
+    launchctl bootstrap "gui/$(id -u)" "$plist"
+  }
+  forget() { rm -f "$plist"; }
+  halt() { forget; unload; }
+else
+  state="${XDG_STATE_HOME:-$HOME/.local/state}/bloodterm"
+  log="$state/bloodterm.log"
+  pidfile="$state/$PORT.pid"
+  forget() { rm -f "$pidfile"; }
+  pid() { cat "$pidfile" 2>/dev/null || true; }
+  # A process id can be used again by another program, so its command is looked at too.
+  loaded() { local p; p="$(pid)"; [ -n "$p" ] && ps -o args= -p "$p" 2>/dev/null | grep -qF "$here/server.mjs"; }
+  launch() {
+    if loaded; then halt; fi
+    cd "$here"
+    nohup "$bun" "$here/server.mjs" >> "$log" 2>&1 < /dev/null &
+    echo $! > "$pidfile"
+  }
+  halt() {
+    kill "$(pid)" 2>/dev/null || true
+    for _ in $(seq 40); do loaded || { forget; return 0; }; sleep 0.25; done
+    die "bloodterm (process $(pid)) did not stop"
+  }
+fi
+
+start() {
+  if loaded && well >/dev/null; then echo "Already running at $url"; return; fi
+  # curl answers 7 when nothing listens on the port.
+  local code=0; curl -s -o /dev/null -m 2 "$url/" || code=$?
+  if ! loaded && [ "$code" != 7 ]; then die "Port $PORT is taken by another program"; fi
+  prepare
+  mkdir -p "$(dirname "$log")"
+  launch
+  for _ in $(seq 60); do if well >/dev/null; then echo "Running at $url"; return; fi; sleep 0.5; done
+  echo "It did not answer within 30 seconds. The end of $log:" >&2; tail -20 "$log" >&2; exit 1
+}
+stop() { if loaded; then halt; echo "Stopped"; else forget; echo "It was not running"; fi; }
+
+case "${1:-}" in
+  start) start ;;
+  stop) stop ;;
+  restart) stop; start ;;
+  status) if well; then echo; else die "Not answering at $url"; fi ;;
+  logs) exec tail -n 50 -f "$log" ;;
+  run) prepare; cd "$here"; exec "$bun" server.mjs ;;
+  *) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac
