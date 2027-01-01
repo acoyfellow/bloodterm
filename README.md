@@ -4,15 +4,15 @@
 
 **[Watch the 18s 1080p60 demo (MP4)](https://github.com/acoyfellow/bloodterm/releases/download/v0.4.0/bloodterm-demo.mp4)** — built with [Bloodshot](https://github.com/anomalyco/bloodshot).
 
-One lightweight browser pane shared by you and your agent — **pixels for you**, sanitized **** for your agent, powered by [blood-browser](https://github.com/context-dot-dev/blood-browser) (no Chromium).
+One lightweight browser pane shared by you and your agent — **pixels for you**, sanitized **`COSM/2`** for your agent, powered by [blood-browser](https://github.com/context-dot-dev/blood-browser) (no Chromium).
 
-| Live Page | Raw HTML |  Wire | Reduction |
+| Live Page | Raw HTML | `COSM/2` Wire | Reduction |
 | --- | --- | --- | --- |
-|  | 533.8 KB (~133k tok) | **5.2 KB (~1.3k tok)** | **99.0%** |
-|  | 397.7 KB (~99k tok) | **21.9 KB (~5.5k tok)** | **94.5%** |
-|  | 418.2 KB (~105k tok) | **35.8 KB (~9.0k tok)** | **91.4%** |
+| `coey.dev/blog` | 533.8 KB (~133k tok) | **5.2 KB (~1.3k tok)** | **99.0%** |
+| `github.com/cloudflare/workerd` | 397.7 KB (~99k tok) | **21.9 KB (~5.5k tok)** | **94.5%** |
+| `en.wikipedia.org/wiki/Web_browser` | 418.2 KB (~105k tok) | **35.8 KB (~9.0k tok)** | **91.4%** |
 
-*Token counts are  estimates; local dev loads in ~35 ms and COSM clicks settle in ~37–45 ms.*
+*Token counts are `bytes / 4` estimates; local dev loads in ~35 ms and COSM clicks settle in ~37–45 ms.*
 
 A lightweight, scriptable browser pane for your own machine, powered by [blood-browser](https://github.com/context-dot-dev/blood-browser): a single browser binary, no Chromium. A small [Bun](https://bun.sh) server runs the pages and streams them to any browser tab or iframe, so sites that refuse to be framed work too.
 
